@@ -97,7 +97,11 @@ final class Updater
         if (empty($app['command_enabled']) || trim((string)$app['command_script']) === '') {
             throw new RuntimeException('No command configured for this application.');
         }
-        $jobId = $this->apps->enqueueCommand((int)$app['id'], 'manual');
+        $jobId = $this->apps->enqueueCommand(
+            (int)$app['id'],
+            'manual',
+            $this->storedCommandPayload($app),
+        );
         return ['status' => 'command-queued', 'message' => $app['name'] . ': command queued', 'job_id' => $jobId];
     }
 
@@ -122,23 +126,20 @@ final class Updater
                 if (!is_array($payload)) {
                     $payload = [];
                 }
-                $values = $payload['values'] ?? null;
-                if (!is_array($values)) {
-                    $this->requestOptions = $this->requestOptions($app);
-                    $values = $this->resolveVariables($appId, $this->requiredVariableRoots($app, true));
-                }
-                $target = (string)($payload['target'] ?? '');
-                $url = (string)($payload['url'] ?? '');
-                $version = (string)($payload['version'] ?? '');
-                if ($url === '') {
-                    $url = Support::replaceVariables((string)$app['download_url_template'], $values);
-                }
-                if ($version === '') {
-                    $version = (string)($values['version'] ?? $app['current_version'] ?? '');
-                }
-                if ($target === '') {
-                    $target = $this->resolveTarget($app, $url, $values);
-                }
+                $storedPayload = $this->storedCommandPayload($app);
+                $payloadValues = $payload['values'] ?? null;
+                $values = is_array($payloadValues)
+                    ? $payloadValues + $storedPayload['values']
+                    : $storedPayload['values'];
+                $target = is_string($payload['target'] ?? null) && $payload['target'] !== ''
+                    ? $payload['target']
+                    : $storedPayload['target'];
+                $url = is_string($payload['url'] ?? null) && $payload['url'] !== ''
+                    ? $payload['url']
+                    : $storedPayload['url'];
+                $version = is_string($payload['version'] ?? null) && $payload['version'] !== ''
+                    ? $payload['version']
+                    : $storedPayload['version'];
                 $logFile = $this->runCommand($app, $target, $url, $version, $values, $job);
                 $this->apps->markCommandJobDone($jobId, $appId, $logFile);
                 $result = ['status' => 'done', 'message' => $app['name'] . ': command executed', 'job_id' => $jobId];
@@ -535,6 +536,21 @@ final class Updater
             'version' => $version,
             'values' => $values,
         ]);
+    }
+
+    private function storedCommandPayload(array $app): array
+    {
+        $values = $this->apps->storedVariableValues((int)$app['id']);
+        $version = (string)($app['current_version'] ?? '');
+        if ($version === '') {
+            $version = (string)($values['version'] ?? '');
+        }
+        return [
+            'target' => (string)(($app['current_target_path'] ?? '') ?: ($app['target_path'] ?? '')),
+            'url' => (string)($app['current_download_url'] ?? ''),
+            'version' => $version,
+            'values' => $values,
+        ];
     }
 
     private function runCommand(array $app, string $target, string $url, string $version, array $values, array $job = []): string

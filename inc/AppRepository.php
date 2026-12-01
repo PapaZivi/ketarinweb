@@ -61,6 +61,19 @@ final class AppRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function storedVariableValues(int $appId): array
+    {
+        $values = [];
+        foreach ($this->variables($appId) as $variable) {
+            $value = (string)$variable['last_value'];
+            if ($value === '' && (string)$variable['kind'] === 'text') {
+                $value = (string)$variable['text_value'];
+            }
+            $values[(string)$variable['name']] = $value;
+        }
+        return $values;
+    }
+
     public function save(array $data): int
     {
         $id = (int)($data['id'] ?? 0);
